@@ -1,73 +1,66 @@
+# PCA single-detector pipeline
 
+Event-level PCA on surface-detector waveforms (FADC0/FADC1, 128 bins) to separate **proton** vs **iron** induced showers. One pipeline for data and MC; parquet input is awkward-format, with an optional `primary` (truth) column for MC.
 
-* config.py
+## Install
 
-* get_data.py
-    
-    ! Most work needed here (see note in script)
-    - Reads data file in
+From the repo root:
 
-* parameter_cuts_and_organization.py
-    
-    ! Needs to be reworked into a def/class
-    - Applies all cuts wanted and organizes the data.
+```bash
+pip install -e .
+```
 
-* waveform_extraction.py
-    
-    - fadc_single_detector_array(data, parameter): Extracts detectors from all 
-            events into one array. Run if trace signals off all detectors in 
-            an event are in one array.
+This installs the package and the **pca-single-detector** and **pca-single-detector-dst** entry points (no `PYTHONPATH` needed).
 
-    - extract_waveforms(dataframe): Extracts detectors from all events into one 
-            array. Run if the trace signals are already in distinct arrays.
-            
-    -normalize_waveform(data, exclude_saturation=True): Normalizes the waveform 
-            BEFORE the PCA to ensure less saturated principal components
+## Run (entry points)
 
-*  waveform_PCA.py
-    
-    - PCA_single_detector(data): Runs the PCA and outputs two things; the pca 
-             information and the transformed data
-             
-* plotting.py
-    
-    - waveform_PCA_visualization(pca, label, color): Scree plot and PC plot for 
-            one PCA only
+After installing:
 
-    - PCA_comparisons(upper_pca, lower_pca, label, color): PC plot comparing 
-            two data sets 
+```bash
+pca-single-detector path1.parquet [path2.parquet ...]
+```
 
-    - PCA3_comparisons(pca1, pca2, ID1, ID2, label, color1, color2): PC plot 
-            comparing three data sets
+Options: `--no-cuts`, `--n-space-cluster N`, `--n-components N`.
 
-    - upper_and_lower_waveform_PCA_visualization(pca1, pca2, pca3,label): PC 
-            plot for the upper and lower trace signals PCAs for one dataset
+Use the default DST path from config (if set):
 
-    - variance_plot(data_after_pca, label, color): Projects the PCA data in the 
-            first 3 PCs
+```bash
+pca-single-detector-dst
+```
 
-* waveform_reconstruction.py
-    
-    - plot_wave_against_PCA_recon_waveform(data,PCA, trans, n, comp_start, comp_end,c):
-            Reconstructions the detectors waveform from the stated principal 
-            components
+Or run as a module without installing:
 
-* sandbox.py
-    
-    -Script to mess around with new ideas
-    
-* main.py
-    
-    -main script to read and run all other SCRIPTS
-    !!! Currently just running what I need, need to rewrite 
-    
-_____________
-Wants: 
+```bash
+PYTHONPATH=src python -m PCA_single_detector.run path1.parquet [path2.parquet ...]
+```
 
-d-??) Different files to call based on what I want done
-        - examples:
-            - plot PCA of the entire files
-            - plot upper and lower signals
-            - plot radius PCA 
-                - specify the radius of interest or do all
-            - plot primary 
+## Data flow
+
+```
+parquet file(s) → load_parquet → list[Event] → (optional cuts) → events_to_waveform_set
+    → WaveformSet → global_pca_event_aggregation → EventPCAResult → plot_events_by_primary
+```
+
+See **EVENT_PIPELINE.md** for module roles and **PIPELINE_PHYSICS_AND_CODE.md** for physics and code details.
+
+## Parquet schema (awkward)
+
+- **rusdraw.fadc**: per-event waveforms, shape `nofwf × 2 × 128` (index 0 = FADC0, 1 = FADC1).
+- **rusdraw.nofwf**: number of waveforms per event.
+- **rufptn.nsclust**: optional (for cuts).
+- **primary**: optional per-event truth (e.g. 14 = proton, 5626 = iron); MC only.
+
+## Layout
+
+```
+src/PCA_single_detector/
+  types.py       # Hit, Event, WaveformSet, EventPCAResult
+  config.py      # Constants, paths
+  load.py        # load_parquet(path) → list[Event]
+  events.py      # apply_cuts, events_to_waveform_set
+  waveform_pca.py # global_pca_event_aggregation
+  plotting.py    # plot_events_by_primary, etc.
+  run.py         # Single pipeline script
+  run_dst.py     # Wrapper with default DST path
+  run_events.py  # Wrapper (pass paths on CLI)
+```

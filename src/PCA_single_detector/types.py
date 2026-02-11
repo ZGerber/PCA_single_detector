@@ -7,11 +7,9 @@ Each type describes the shape of data at one stage; no logic here.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
-import pandas as pd
 
 if TYPE_CHECKING:
     from sklearn.decomposition import PCA
@@ -39,9 +37,15 @@ class Event:
 
 @dataclass
 class WaveformSet:
-    """Flat list of 128-bin waveforms (for PCA input). Built from many events."""
+    """
+    Flat list of 128-bin waveforms (for PCA input). Built from many events.
+    When built from list[Event], event_id and primary (length = len(fadc0))
+    label each waveform for global PCA + per-event aggregation.
+    """
     fadc0: list[np.ndarray]
     fadc1: list[np.ndarray]
+    event_id: np.ndarray | None = None   # shape (n_waveforms,); which event each waveform belongs to
+    primary: np.ndarray | None = None   # shape (n_waveforms,); primary particle ID (e.g. 14 proton, 5626 iron)
 
 
 @dataclass
@@ -50,3 +54,16 @@ class PCAResult:
     pca: PCA
     transformed: np.ndarray
     label: str = ""
+
+
+@dataclass
+class EventPCAResult:
+    """
+    Event-level summary of global PCA: one point per event in feature space.
+    Used for proton vs iron separation (color by primary).
+    """
+    event_id: np.ndarray       # shape (n_events,)
+    primary: np.ndarray | None  # shape (n_events,); None if unlabeled
+    features: np.ndarray       # shape (n_events, n_features), e.g. mean PC1, std PC1, mean PC2, ...
+    feature_names: list[str]   # e.g. ["mean_PC1", "std_PC1", "mean_PC2", ...]
+    pca: "PCA"                 # the fitted global PCA (for projecting new data)

@@ -1,40 +1,58 @@
-# Event-centric pipeline (branch: event-refactor)
+# Event pipeline: data flow
 
-Data flow is organized around **events**: one event = one shower, with a variable number of detector hits. Each hit has FADC0 and FADC1 waveforms (128 bins).
+One pipeline for data and MC. Parquet is always awkward; MC files add an optional `primary` (truth) column.
+
+## Data flow (explicit)
+
+```
+parquet file(s)  →  load_parquet  →  list[Event]
+                        ↓
+              apply_cuts (optional)
+                        ↓
+              events_to_waveform_set  →  WaveformSet
+                        ↓
+              global_pca_event_aggregation  →  EventPCAResult
+                        ↓
+              plot_events_by_primary
+```
+
+## Modules and roles
+
+| Module | Role |
+|--------|------|
+| **types** | Data shapes only: Hit, Event, WaveformSet, EventPCAResult. |
+| **load** | `load_parquet(path)` → list[Event]. Reads awkward parquet (rusdraw, rufptn; optional primary). |
+| **events** | `apply_cuts(events, n_space_cluster_min)`; `events_to_waveform_set(events, drop_zero)` → WaveformSet. |
+| **waveform_pca** | `global_pca_event_aggregation(ws, channel, n_components)` → EventPCAResult. |
+| **plotting** | `plot_events_by_primary(event_result, x_feature, y_feature)`. |
+| **run** | One script: load → cuts → waveform set → PCA aggregation → plot. |
 
 ## Types (`types.py`)
 
-- **Hit** – one detector: `fadc0`, `fadc1` (128-bin arrays).
-- **Event** – one event: `event_id`, `hits` (list of Hit), optional `n_space_cluster`, `primary`, `radius`.
-- **WaveformSet** – flat lists of waveforms (for PCA): `fadc0`, `fadc1`.
-- **PCAResult** – PCA output (for later use).
+- **Hit** – one SD: `fadc0`, `fadc1` (128-bin arrays).
+- **Event** – one shower: `event_id`, `hits` (list of Hit), optional `n_space_cluster`, `primary`, `radius`.
+- **WaveformSet** – flat waveforms: `fadc0`, `fadc1`, `event_id`, `primary` (length = number of waveforms).
+- **EventPCAResult** – one point per event: `event_id`, `primary`, `features`, `feature_names`, `pca`.
 
-## Flow (`events.py` + `run_events.py`)
+## Parquet schema (awkward)
 
-1. **DataFrame → list[Event]**  
-   - Real data: `dataframe_to_events(df)` (uses NHits).  
-   - MC: `dataframe_to_events_mc(df, primary_id=...)` (infers hits from length).
-
-2. **Cuts (real data)**  
-   - `apply_cuts_events(events, n_space_cluster_min=5)` → list[Event].
-
-3. **Events → flat waveforms (for PCA)**  
-   - `events_to_waveform_set(events, drop_zero=True)` → WaveformSet.  
-   - Use `ws.fadc0` / `ws.fadc1` with existing PCA and plotting.
-
-4. **PCA and plots**  
-   - Unchanged: `PCA_single_detector(ws.fadc0)` etc., then plotting.
+- **rusdraw.fadc**: per-event waveforms, shape nofwf×2×128 (index 0 = FADC0, 1 = FADC1).
+- **rusdraw.nofwf**: number of waveforms.
+- **rufptn.nsclust**: optional (for cuts).
+- **primary**: optional per-event truth (e.g. 14 proton, 5626 iron); MC only.
 
 ## Run
 
-From repo root (with `src` on path):
+From repo root:
 
 ```bash
-PYTHONPATH=src python -m PCA_single_detector.run_events
+PYTHONPATH=src python -m PCA_single_detector.run path1.parquet [path2.parquet ...]
 ```
 
-## Extending
+Options: `--no-cuts`, `--n-space-cluster N`, `--n-components N`.
 
-- **7×7 grid:** Add a function that takes one `Event` and returns a 7×7 array (e.g. centered on max signal), with zeros for empty cells.
-- **Per-event analysis:** Keep working with `list[Event]`; only call `events_to_waveform_set` when you need a flat list for PCA.
-- **Ignore no-signal counters:** Either don’t add them to `Event.hits` when building events, or use `drop_zero=True` in `events_to_waveform_set` (current behavior).
+With no path, `run_dst` uses `config.DST_DATA_PATH`:
+
+```bash
+PYTHONPATH=src python -m PCA_single_detector.run_dst
+```
